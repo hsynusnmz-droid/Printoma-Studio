@@ -1,6 +1,7 @@
 'use client';
 import React, { useMemo, useRef } from 'react';
 import { useTexture } from '@react-three/drei';
+import { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Layer } from '@/store/useStore';
 import { calculateDecalRotation } from '@/utils/geometry';
@@ -8,11 +9,10 @@ import { calculateDecalRotation } from '@/utils/geometry';
 interface DragProxyProps {
     layer: Layer;
     onRef?: (mesh: THREE.Mesh) => void;
-    fabricTexture?: THREE.Texture;
-    onPointerDown?: (e: any) => void;
+    onPointerDown?: (e: ThreeEvent<PointerEvent>) => void;
 }
 
-export function DragProxy({ layer, onRef, fabricTexture, onPointerDown }: DragProxyProps) {
+export function DragProxy({ layer, onRef, onPointerDown }: DragProxyProps) {
     const baseTexture = useTexture(layer.src) as THREE.Texture;
 
     // Stable Rotation & Scale Logic
@@ -45,7 +45,7 @@ export function DragProxy({ layer, onRef, fabricTexture, onPointerDown }: DragPr
             scale={[
                 layer.scale * scaleX * (layer.flipX ? -1 : 1),
                 layer.scale * (layer.flipY ? -1 : 1),
-                layer.scale
+                0.15 // Consistent with LayerDecal depth
             ]}
             onPointerDown={onPointerDown} // ✅ Click handling
         >
@@ -61,8 +61,6 @@ export function DragProxy({ layer, onRef, fabricTexture, onPointerDown }: DragPr
                 depthWrite={false}
                 roughness={1.0}
                 metalness={0.0}
-                normalMap={fabricTexture} // ✅ Fabric Texture Integration
-                normalScale={new THREE.Vector2(0.8, 0.8)}
                 side={THREE.DoubleSide} // Plane might flip, so double side is safer
             />
         </mesh>

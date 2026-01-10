@@ -2,7 +2,7 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useEffect } from 'react';
 import { useThree, useFrame, ThreeEvent, createPortal } from '@react-three/fiber';
-import { useGLTF, Center, useTexture } from '@react-three/drei';
+import { useGLTF, Center } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -43,8 +43,11 @@ export default function BaselineModel({
 }: Omit<BaselineModelProps, 'modelPath'>) {
     // Get current product from store
     const currentProduct = useStore((s) => s.currentProduct);
-    const tshirtColor = useStore((s) => s.tshirtColor);
-    const layers = useStore((s) => s.layers);
+
+    // ✅ NEW: Product-isolated state via getActiveDesign()
+    const { layers, garmentColor } = useStore((s) => s.getActiveDesign());
+
+    // Global UI state
     const draggingLayerId = useStore((s) => s.draggingLayerId);
     const startDraggingLayer = useStore((s) => s.startDraggingLayer);
     const stopDraggingLayer = useStore((s) => s.stopDraggingLayer);
@@ -58,28 +61,20 @@ export default function BaselineModel({
 
     // ✅ Get model URL from product
     const modelUrl = currentProduct?.model_url || '';
-    console.log('🔄 Loading Model URL:', modelUrl, 'Product ID:', currentProduct?.id);
 
     const gltf = useGLTF(modelUrl);
-    // ✅ PBR Upgrade: Load Fabric Normal Map
-    const rawFabricNormal = useTexture('/textures/fabric_normal.jpg');
 
-    // Texture ayarlarını optimize et (Memoized Clone)
-    const fabricNormal = useMemo(() => {
-        const t = rawFabricNormal.clone();
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(6, 6); // ✅ 6x6: Macro zoom için yüksek çözünürlüklü sıklık
-        t.colorSpace = THREE.NoColorSpace;
-        t.needsUpdate = true;
-        return t;
-    }, [rawFabricNormal]);
-
+    // ✅ ORIGINAL MATERIALS: No custom textures, use GLTF as-is
     const scene = useMemo(() => gltf.scene.clone(), [gltf.scene]);
 
     const baseMaterialsRef = useRef<THREE.MeshStandardMaterial[]>([]);
     const targetMeshRef = useRef<THREE.Mesh | null>(null);
     const boundsRef = useRef<THREE.Box3 | null>(null);
     const prevLayerCount = useRef(layers.length);
+
+    // ✅ PERFORMANCE: Memoized refs
+    const raycasterRef = useRef(new THREE.Raycaster());
+    const frameCountRef = useRef(0);
 
     // ✅ FIX: Direct Mutation Refs (Sıfır Gecikme Icin)
     const layerRefs = useRef<{ [id: string]: THREE.Mesh }>({});
@@ -90,16 +85,90 @@ export default function BaselineModel({
     const [isCameraInside, setIsCameraInside] = React.useState(false);
 
     const pointer = useRef(new THREE.Vector2());
-    const raycaster = useRef(new THREE.Raycaster());
     const { camera } = useThree();
 
     // ✅ Raycaster Tuning: Hassasiyet ayarı
     useLayoutEffect(() => {
-        // Varsayılan raycaster threshold değerini düşürerek daha hassas seçim sağlar
-        if (raycaster.current.params.Mesh) {
-            raycaster.current.params.Mesh.threshold = 0.01;
+        if (raycasterRef.current.params.Mesh) {
+            raycasterRef.current.params.Mesh.threshold = 0.01;
         }
     }, []);
+
+    // 🔍 MESH ANALYZER: Detailed mesh analysis for debugging
+    useEffect(() => {
+        if (!scene || !currentProduct) return;
+
+        console.log('\n🧩 ═══════════════════════════════════════════════════════');
+        console.log(`🧩 MESH ANALİZİ: ${currentProduct.name}`);
+        console.log('🧩 ═══════════════════════════════════════════════════════');
+
+        interface MeshInfo {
+            name: string;
+            vertexCount: number;
+            width: number;
+            height: number;
+            depth: number;
+            materialName: string;
+        }
+
+        const meshes: MeshInfo[] = [];
+
+        scene.traverse((child) => {
+            if (!(child instanceof THREE.Mesh) || !child.geometry) return;
+
+            const geometry = child.geometry;
+            const vertexCount = geometry.attributes.position?.count || 0;
+
+            // Calculate bounding box dimensions
+            geometry.computeBoundingBox();
+            const bbox = geometry.boundingBox;
+            const width = bbox ? (bbox.max.x - bbox.min.x).toFixed(3) : '?';
+            const height = bbox ? (bbox.max.y - bbox.min.y).toFixed(3) : '?';
+            const depth = bbox ? (bbox.max.z - bbox.min.z).toFixed(3) : '?';
+
+            // Get material name
+            const material = Array.isArray(child.material) ? child.material[0] : child.material;
+            const materialName = material?.name || material?.type || 'Unknown';
+
+            meshes.push({
+                name: child.name,
+                vertexCount,
+                width: parseFloat(width as string),
+                height: parseFloat(height as string),
+                depth: parseFloat(depth as string),
+                materialName,
+            });
+        });
+
+        // Sort by vertex count (highest first = likely main body)
+        meshes.sort((a, b) => b.vertexCount - a.vertexCount);
+
+        // Log each mesh with analysis
+        meshes.forEach((mesh, index) => {
+            const isLikelyBody = index === 0 && mesh.vertexCount > 5000;
+            const tag = isLikelyBody ? '🎯 ANA GÖVDE' : mesh.vertexCount < 1000 ? '📍 Detay/Dikiş' : '📦 Parça';
+
+            console.log(
+                `${index + 1}. [${mesh.name}] - ${tag}\n` +
+                `   Vertex: ${mesh.vertexCount.toLocaleString()}\n` +
+                `   Boyut: ${mesh.width} x ${mesh.height} x ${mesh.depth}\n` +
+                `   Materyal: ${mesh.materialName}`
+            );
+        });
+
+        console.log('🧩 ═══════════════════════════════════════════════════════\n');
+
+        // Also log as a table for easier reading
+        console.table(meshes.map(m => ({
+            'Mesh': m.name,
+            'Vertex': m.vertexCount,
+            'W': m.width,
+            'H': m.height,
+            'D': m.depth,
+            'Material': m.materialName
+        })));
+
+    }, [scene, currentProduct]);
 
     // 1) Materyalleri klonla, PBR uygula ve whitelist'e al
     useLayoutEffect(() => {
@@ -117,12 +186,10 @@ export default function BaselineModel({
             materials.forEach((mat) => {
                 if (mat instanceof THREE.MeshStandardMaterial) {
                     const clone = mat.clone();
-                    // ✅ PBR FIX: "Patlamayan" Mat Kumaş
+                    // ✅ PBR FIX: Clean Matte Look
                     clone.roughness = 1.0;
                     clone.metalness = 0.0;
-                    clone.normalMap = fabricNormal;
-                    clone.normalScale.set(3.5, 3.5); // detayları artır (1.5 -> 3.5)
-                    clone.envMapIntensity = 0.1; // ✅ Yansımayı neredeyse kapattık (Yağlı hissi yok eder)
+                    clone.envMapIntensity = 0.1;
 
                     baseMaterialsRef.current.push(clone);
                     cloned.push(clone);
@@ -133,55 +200,160 @@ export default function BaselineModel({
 
             child.material = Array.isArray(child.material) ? cloned : cloned[0];
         });
-    }, [scene, fabricNormal]);
+
+        // ✅ MEMORY CLEANUP: Dispose cloned materials on unmount
+        return () => {
+            baseMaterialsRef.current.forEach((mat) => {
+                if (mat.map) mat.map.dispose();
+                if (mat.normalMap) mat.normalMap.dispose();
+                if (mat.roughnessMap) mat.roughnessMap.dispose();
+                if (mat.metalnessMap) mat.metalnessMap.dispose();
+                if (mat.aoMap) mat.aoMap.dispose();
+                mat.dispose();
+            });
+            baseMaterialsRef.current = [];
+            console.log('🧹 BaselineModel: Materials disposed');
+        };
+    }, [scene]);
 
     // 2) Rengi uygula
     useLayoutEffect(() => {
-        applyTShirtColor(tshirtColor, baseMaterialsRef);
-    }, [tshirtColor]);
+        applyTShirtColor(garmentColor, baseMaterialsRef);
+    }, [garmentColor]);
 
-    // 3) Unified Interaction Surface (Merged Mesh)
+    // 3) Unified Interaction Surface (Merged Mesh) - DYNAMIC TARGETING
     const targetMesh = useMemo(() => {
         const geometries: THREE.BufferGeometry[] = [];
+
+        // ✅ DEBUG: Log product info for troubleshooting
+        console.log('🔍 PRODUCT DEBUG:', {
+            name: currentProduct?.name,
+            category: currentProduct?.category,
+            print_areas: currentProduct?.print_areas ? Object.keys(currentProduct.print_areas) : 'none'
+        });
+
+        // ✅ T-SHIRT DETECTION: Very broad matching to ensure detection
+        const productName = currentProduct?.name?.toLowerCase() || '';
+        const productCategory = currentProduct?.category?.toLowerCase() || '';
+
+        const isTShirt =
+            productCategory === 'tshirt' ||
+            productCategory === 't-shirt' ||
+            productCategory === 'clothing' ||
+            productCategory === 'apparel' ||
+            productName.includes('t-shirt') ||
+            productName.includes('tişört') ||
+            productName.includes('tshirt') ||
+            productName.includes('cotton') ||
+            productName.includes('shirt'); // Broadest match
+
+        // ✅ UPDATED: Based on Mesh Analyzer results for CURRENT model:
+        // Object_2: 65,532 vertices (Main Body)
+        // Object_3: 65,532 vertices (Back/Extra)
+        // Object_4: 65,532 vertices (Outer layer - user's target)
+        // Object_5: 41,297 vertices (Sleeves)
+        // ALL of these are valid decal targets
+        const TSHIRT_VALID_MESHES = ['Object_2', 'Object_3', 'Object_4', 'Object_5'];
+
+        // Get target mesh names from product config or use T-Shirt override
+        let targetMeshNames: string[];
+        if (isTShirt) {
+            // For T-Shirt, we don't use a simple list - we use the filter logic below
+            targetMeshNames = []; // Will be filled dynamically
+            console.log('👕 T-SHIRT MODU AKTİF! Hedef mesh\'ler:', TSHIRT_VALID_MESHES);
+        } else {
+            targetMeshNames = currentProduct?.print_areas
+                ? Object.keys(currentProduct.print_areas)
+                : DEFAULT_PRODUCT.targetMeshes;
+            console.log('📦 STANDART MOD: DB mesh isimleri kullanılıyor');
+        }
+
+        console.log('🎯 Hedef Mesh Araniyor:', isTShirt ? 'T-SHIRT ÖZEL' : targetMeshNames, '(Ürün:', currentProduct?.name || 'Varsayılan', ')');
+
+        // Collect all mesh names for debugging
+        const foundMeshNames: string[] = [];
+        const allMeshNames: string[] = [];
+
+        // ✅ FALLBACK: Track largest mesh by vertex count for auto-targeting
+        let largestMesh: THREE.Mesh | null = null;
+        let largestVertexCount = 0;
 
         scene.traverse((child) => {
             if (!(child instanceof THREE.Mesh) || !child.geometry) return;
 
-            // ✅ Filter Logic:
-            // Include: Object_8 (Body) AND Object_10 to Object_20 (Sleeves, etc.)
-            // Exclude: Object_6 (Collar/Seams)
+            const meshName = child.name;
+            allMeshNames.push(meshName);
 
-            // ✅ FIX: New Model Filters (Config Driven)
-            const n = child.name;
-            const isTarget = DEFAULT_PRODUCT.targetMeshes.includes(n);
+            // Track largest mesh for fallback
+            const vertexCount = child.geometry.attributes.position?.count || 0;
+            if (vertexCount > largestVertexCount) {
+                largestVertexCount = vertexCount;
+                largestMesh = child;
+            }
 
-            if (isTarget) {
-                const geom = child.geometry.clone();
-                // Bake world transform into geometry
-                child.updateMatrixWorld();
-                geom.applyMatrix4(child.matrixWorld);
-                geometries.push(geom);
+            // ✅ T-SHIRT MODE: Use updated mesh list based on current model
+            if (isTShirt) {
+                // Simply check if mesh is in our valid list
+                const isValidTShirtMesh = TSHIRT_VALID_MESHES.includes(meshName);
+
+                if (isValidTShirtMesh) {
+                    foundMeshNames.push(meshName);
+                    const geom = child.geometry.clone();
+                    child.updateMatrixWorld();
+                    geom.applyMatrix4(child.matrixWorld);
+                    geometries.push(geom);
+                }
+            } else {
+                // Non T-Shirt: use targetMeshNames from DB
+                const isTarget = targetMeshNames.includes(meshName);
+                if (isTarget) {
+                    foundMeshNames.push(meshName);
+                    const geom = child.geometry.clone();
+                    child.updateMatrixWorld();
+                    geom.applyMatrix4(child.matrixWorld);
+                    geometries.push(geom);
+                }
             }
         });
+
+        // Debug output
+        console.log('📋 Modeldeki tüm mesh\'ler:', allMeshNames);
+
+        if (foundMeshNames.length > 0) {
+            console.log('✅ Mesh Bulundu:', foundMeshNames);
+        } else {
+            console.warn('⚠️ Hedef mesh bulunamadı! Fallback: En büyük mesh kullanılıyor.');
+
+            // ✅ FALLBACK: Use largest mesh if no match found
+            if (largestMesh !== null) {
+                const fallbackMesh: THREE.Mesh = largestMesh;
+                console.log('🔄 Fallback Mesh:', fallbackMesh.name, '(Vertex:', largestVertexCount, ')');
+                const geom = fallbackMesh.geometry.clone();
+                fallbackMesh.updateMatrixWorld();
+                geom.applyMatrix4(fallbackMesh.matrixWorld);
+                geometries.push(geom);
+            }
+        }
 
         if (geometries.length === 0) return null;
 
         const mergedGeometry = mergeGeometries(geometries);
+
+        // ✅ WORKING (8c4f9ca): Material for raycasting only, Decal uses its own rendering
         const material = new THREE.MeshBasicMaterial({
-            visible: false, // Görünmez ama raycast yapılabilir
+            visible: false,          // ✅ WORKING: Invisible but raycast-able
             opacity: 0,
             transparent: true,
             depthWrite: false,
         });
 
         const mesh = new THREE.Mesh(mergedGeometry, material);
-        // Container'ın transformunu sıfırla çünkü geometriye bake ettik
         mesh.position.set(0, 0, 0);
         mesh.rotation.set(0, 0, 0);
         mesh.scale.set(1, 1, 1);
 
         return mesh;
-    }, [scene]);
+    }, [scene, currentProduct]);
 
     // Update refs for handlers
     useLayoutEffect(() => {
@@ -191,24 +363,34 @@ export default function BaselineModel({
         } else {
             boundsRef.current = null;
         }
+
+        // ✅ MEMORY CLEANUP: Dispose merged geometry on unmount
+        return () => {
+            if (targetMesh) {
+                targetMesh.geometry?.dispose();
+                if (targetMesh.material instanceof THREE.Material) {
+                    targetMesh.material.dispose();
+                }
+                console.log('🧹 BaselineModel: Target mesh disposed');
+            }
+            targetMeshRef.current = null;
+            boundsRef.current = null;
+        };
     }, [targetMesh]);
 
     // 4) Center-Camera Spawn Logic
     useEffect(() => {
         if (layers.length > prevLayerCount.current) {
-            // Yeni layer eklendi
             const newLayerId = layers[layers.length - 1].id;
             const targetMesh = targetMeshRef.current;
 
             if (targetMesh) {
-                // Kamera merkezinden raycast at
-                raycaster.current.setFromCamera(new THREE.Vector2(0, 0), camera);
-                const hits = raycaster.current.intersectObject(targetMesh, true);
+                raycasterRef.current.setFromCamera(new THREE.Vector2(0, 0), camera);
+                const hits = raycasterRef.current.intersectObject(targetMesh, true);
 
                 if (hits.length > 0) {
                     const hit = hits[0];
                     const hitPointLocal = targetMesh.worldToLocal(hit.point.clone());
-                    // Normal vector (eğer varsa)
                     const normal = hit.face?.normal.clone().transformDirection(targetMesh.matrixWorld);
 
                     updateLayerTransform(newLayerId, {
@@ -216,7 +398,6 @@ export default function BaselineModel({
                         normal: normal ? [normal.x, normal.y, normal.z] : undefined,
                     });
                 } else {
-                    // Boşluğa bakıyorsa default pozisyon (Göğüs)
                     updateLayerTransform(newLayerId, {
                         position: [0, 0.2, 0.15],
                     });
@@ -229,8 +410,6 @@ export default function BaselineModel({
     // 5) Pointer move
     const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
         if (!draggingLayerId) return;
-
-        // ✅ FIX: Use R3F normalized pointer directly (handles canvas offset correctly)
         pointer.current.copy(e.pointer);
     };
 
@@ -248,25 +427,22 @@ export default function BaselineModel({
         );
     };
 
-    // 6) Drag başlangıcı (kilitli layer kontrol ekle)
+    // 6) Drag başlangıcı
     const handleLayerPointerDown = (e: ThreeEvent<PointerEvent>, layerId: string) => {
         if (e.button !== 0) return;
-        e.stopPropagation(); // ✅ CLICK CONFLICT FIX: Stop OrbitControls
+        e.stopPropagation();
 
-        // 🛑 Imperative Freeze (Fixes Race Condition)
         if (orbitControlsRef && orbitControlsRef.current) {
             orbitControlsRef.current.enabled = false;
         }
 
-        // ✅ Sadece tıklanan layerı seç
         startDraggingLayer(layerId);
     };
 
-    // 7) Drag bitişi (Commit Changes)
+    // 7) Drag bitişi
     const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
         e.stopPropagation();
 
-        // Eğer sürükleme yapıldıysa, son konumu store'a kaydet
         if (dragCommitRef.current) {
             updateLayerTransform(dragCommitRef.current.id, {
                 position: dragCommitRef.current.position,
@@ -277,7 +453,6 @@ export default function BaselineModel({
 
         stopDraggingLayer();
 
-        // 🟢 Imperative Unfreeze
         if (orbitControlsRef && orbitControlsRef.current) {
             orbitControlsRef.current.enabled = true;
         }
@@ -285,6 +460,8 @@ export default function BaselineModel({
 
     // 8) ✅ PERFORMANS: useFrame optimizasyonu (Direct Mutation)
     useFrame((state) => {
+        frameCountRef.current++;
+
         // --- Animation Logic ---
         const group = animationGroupRef.current;
         if (group) {
@@ -303,7 +480,6 @@ export default function BaselineModel({
                 group.rotation.set(0, 0, 0);
                 group.position.set(0, 0, 0);
             } else {
-                // Reset to default
                 group.position.set(0, 0, 0);
                 group.rotation.set(0, 0, 0);
                 group.scale.set(1, 1, 1);
@@ -312,8 +488,8 @@ export default function BaselineModel({
 
         const targetMesh = targetMeshRef.current;
 
-        // Kamera içinde mi kontrolü
-        if (targetMesh && boundsRef.current) {
+        // Kamera içinde mi kontrolü (Her frame değil, her 5 frame'de bir)
+        if (targetMesh && boundsRef.current && frameCountRef.current % 5 === 0) {
             const inside = boundsRef.current.containsPoint(camera.position);
             if (inside !== isCameraInside) {
                 setIsCameraInside(inside);
@@ -323,10 +499,12 @@ export default function BaselineModel({
         // ✅ FIX: Sadece drag veya ghost sırasında raycast yap
         if ((!draggingLayerId && !pendingLayer) || !targetMesh) return;
 
-        raycaster.current.setFromCamera(pointer.current, camera);
-        const hits = raycaster.current.intersectObject(targetMesh, true);
+        // Throttling: Her 2 frame'de bir raycast
+        if (frameCountRef.current % 2 !== 0) return;
+
+        raycasterRef.current.setFromCamera(pointer.current, camera);
+        const hits = raycasterRef.current.intersectObject(targetMesh, true);
         if (!hits.length) {
-            // Ghost boşluğa düşerse gizle
             if (pendingLayer && ghostMeshRef.current) {
                 ghostMeshRef.current.visible = false;
             }
@@ -337,7 +515,6 @@ export default function BaselineModel({
         const hitPointLocal = targetMesh.worldToLocal(hit.point.clone());
         const normal = hit.face?.normal.clone().transformDirection(targetMesh.matrixWorld);
 
-        // 👻 Ghost Update Logic
         if (pendingLayer && ghostMeshRef.current) {
             ghostMeshRef.current.visible = true;
             ghostMeshRef.current.position.set(hitPointLocal.x, hitPointLocal.y, hitPointLocal.z);
@@ -347,22 +524,17 @@ export default function BaselineModel({
                 const { rotation } = calculateDecalRotation(n, 0);
                 ghostMeshRef.current.rotation.set(rotation[0], rotation[1], rotation[2]);
             }
-            return; // Drag mantığına girmesin
+            return;
         }
 
-        // --- DIRECT MUTATION START ---
-        if (!draggingLayerId) return; // ✅ Null Check
+        if (!draggingLayerId) return;
         const activeMesh = layerRefs.current[draggingLayerId];
 
         if (activeMesh) {
-            // 1. Pozisyonu güncelle (GPU)
             activeMesh.position.set(hitPointLocal.x, hitPointLocal.y, hitPointLocal.z);
 
-            // 2. Rotasyonu ve Scale'i güncelle (GPU) - Stable Helper & Mirror Fix
             if (normal) {
                 const n = new THREE.Vector3(normal.x, normal.y, normal.z).normalize();
-
-                // Layer'ı bul (Rotation Z, ScaleFlip ve Manuel Flip için)
                 const layer = layers.find(l => l.id === draggingLayerId);
                 const rotationZ = layer?.rotationZ || 0;
 
@@ -376,31 +548,27 @@ export default function BaselineModel({
                     activeMesh.scale.set(
                         layer.scale * scaleX * manualFlipX,
                         layer.scale * manualFlipY,
-                        layer.scale
+                        0.15 // Consistent depth
                     );
                 }
             }
 
-            // 3. Commit için referansı sakla (React state update YOK)
             dragCommitRef.current = {
                 id: draggingLayerId,
                 position: [hitPointLocal.x, hitPointLocal.y, hitPointLocal.z] as [number, number, number],
                 normal: normal ? ([normal.x, normal.y, normal.z] as [number, number, number]) : undefined,
             };
         }
-        // --- DIRECT MUTATION END ---
     });
 
     return (
         <Center
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerDown={pendingLayer ? handleGhostClick : undefined} // 👻 Capture click for placement
+            onPointerDown={pendingLayer ? handleGhostClick : undefined}
         >
             <group ref={animationGroupRef}>
                 <primitive object={scene} scale={scale} position={position} />
-
-                {/* ✅ Unified Interaction Mesh (Phantom) */}
                 {targetMesh && (
                     <primitive
                         object={targetMesh}
@@ -413,7 +581,7 @@ export default function BaselineModel({
             {targetMesh &&
                 !isCameraInside &&
                 layers
-                    .filter(layer => layer.visible !== false) // ✅ Görünmez layerları render etme
+                    .filter(layer => layer.visible !== false)
                     .map((layer: Layer, index) => {
                         const isDragging = draggingLayerId === layer.id;
                         return (
@@ -423,16 +591,14 @@ export default function BaselineModel({
                                         <DragProxy
                                             layer={layer}
                                             onRef={(mesh) => { layerRefs.current[layer.id] = mesh; }}
-                                            fabricTexture={fabricNormal} // ✅ Texture Integration
-                                            onPointerDown={(e) => handleLayerPointerDown(e, layer.id)} // ✅ Specific Handler
+                                            onPointerDown={(e) => handleLayerPointerDown(e, layer.id)}
                                         />
                                     ) : (
                                         <LayerDecal
                                             layer={layer}
-                                            index={index} // ✅ Dynamic Indexing
+                                            index={index}
                                             onRef={(mesh) => { layerRefs.current[layer.id] = mesh; }}
-                                            fabricTexture={fabricNormal} // ✅ Texture Integration
-                                            onPointerDown={(e) => handleLayerPointerDown(e, layer.id)} // ✅ Specific Handler
+                                            onPointerDown={(e) => handleLayerPointerDown(e, layer.id)}
                                         />
                                     ),
                                     targetMesh
@@ -441,14 +607,13 @@ export default function BaselineModel({
                         );
                     })}
 
-            {/* 👻 Ghost Decal Render */}
             {pendingLayer && targetMesh && createPortal(
                 <LayerDecal
                     layer={{
                         id: 'ghost',
                         type: pendingLayer.type,
                         src: pendingLayer.src,
-                        position: [0, 0, 0], // Position managed by ref
+                        position: [0, 0, 0],
                         rotation: [0, 0, 0],
                         scale: 0.2,
                         visible: true,
@@ -458,8 +623,6 @@ export default function BaselineModel({
                     }}
                     index={999}
                     onRef={(mesh) => { ghostMeshRef.current = mesh; }}
-                    fabricTexture={fabricNormal}
-                // Tıklama olayını portal containerı üzerinden alıyoruz ama burada da olabilir
                 />,
                 targetMesh
             )}

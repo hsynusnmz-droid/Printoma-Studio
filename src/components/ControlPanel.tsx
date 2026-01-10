@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
-import { Upload, Layers, Download, Eye, EyeOff, Lock, Unlock, ArrowLeftRight, ArrowUpDown, RotateCcw, Sparkles, Wand2, LogIn, LogOut, Save, FolderOpen } from 'lucide-react';
+import { Upload, Layers, Download, Eye, EyeOff, Lock, Unlock, ArrowLeftRight, ArrowUpDown, RotateCcw, Sparkles, Wand2, LogIn, LogOut, Save, FolderOpen, Trash2 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { downloadPrintFile } from '@/utils/exportUtils';
 import { createClient } from '@/lib/supabase/client';
 import AuthModal from './AuthModal';
 import { saveDesign } from '@/lib/designService';
 import DesignGalleryModal from './DesignGalleryModal';
+import ProductSelector from './studio/ProductSelector';
 
 interface ControlPanelProps {
     onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -17,11 +18,15 @@ interface ControlPanelProps {
 export default function ControlPanel({ onUpload }: ControlPanelProps) {
     const user = useStore((s) => s.user);
     const setUser = useStore((s) => s.setUser);
-    const layers = useStore((s) => s.layers);
+
+    // ✅ NEW: Product-isolated state
+    const { layers } = useStore((s) => s.getActiveDesign());
+
     const activeLayerId = useStore((s) => s.activeLayerId);
     const setActiveLayer = useStore((s) => s.setActiveLayer);
 
     const removeLayer = useStore((s) => s.removeLayer);
+    const clearAllLayers = useStore((s) => s.clearAllLayers);
     const updateLayerTransform = useStore((s) => s.updateLayerTransform);
     const toggleLayerVisibility = useStore((s) => s.toggleLayerVisibility);
     const toggleLayerLock = useStore((s) => s.toggleLayerLock);
@@ -30,6 +35,8 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
     const fileInputRef = React.useRef<HTMLInputElement>(null);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+    const [aiPrompt, setAiPrompt] = useState('');
+    const addLayer = useStore((s) => s.addLayer);
 
     const handleLogout = async () => {
         const supabase = createClient();
@@ -55,11 +62,18 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
             return; // User cancelled
         }
 
-        // Get current state
-        const { layers, tshirtColor } = useStore.getState();
+        // ✅ NEW: Get product-isolated state
+        const state = useStore.getState();
+        const activeDesign = state.getActiveDesign();
+        const productId = state.currentProduct?.id;
 
-        // Save to database
-        const result = await saveDesign(designName, layers, tshirtColor);
+        if (!productId) {
+            alert('Lütfen önce bir ürün seçin.');
+            return;
+        }
+
+        // Save to database with product context
+        const result = await saveDesign(designName, activeDesign.layers, activeDesign.garmentColor);
 
         // Show result
         alert(result.message);
@@ -119,6 +133,9 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
                 <p className="text-xs text-slate-400">Sürükle bırak ile tasarla</p>
             </div>
 
+            {/* Product Selector */}
+            <ProductSelector />
+
             {/* Main Content Area - Scrollable */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
 
@@ -129,10 +146,21 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
                         <span>AI Tasarım Oluşturucu</span>
                     </div>
                     <textarea
+                        value={aiPrompt}
+                        onChange={(e) => setAiPrompt(e.target.value)}
                         placeholder="Örn: Uzayda sörf yapan astronot..."
                         className="w-full h-16 bg-white border border-purple-100 rounded-lg p-2.5 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-200 focus:border-purple-300 resize-none transition-all shadow-sm"
                     />
-                    <button className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-lg text-xs font-bold hover:shadow-md hover:from-purple-700 hover:to-indigo-700 transition-all flex items-center justify-center gap-2 shadow-sm group">
+                    <button
+                        onClick={() => {
+                            // 🧪 TEST: Add a placeholder layer to verify the system works
+                            console.log('🎨 AI Tasarım butonu tıklandı, prompt:', aiPrompt);
+                            // Use a BASE64 test image to avoid network issues
+                            const testImageUrl = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iIzYzNjZGMSIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSJ3aGl0ZSIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjQiPuKckyBURVNUPC90ZXh0Pjwvc3ZnPg==';
+                            addLayer({ src: testImageUrl, type: 'image' });
+                            console.log('✅ Test layer eklendi!');
+                        }}
+                        className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-lg text-xs font-bold hover:shadow-md hover:from-purple-700 hover:to-indigo-700 transition-all flex items-center justify-center gap-2 shadow-sm group">
                         <Wand2 className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
                         Sihirli Tasarım Oluştur
                     </button>
@@ -153,6 +181,21 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
                     accept="image/*"
                     className="hidden"
                 />
+
+                {/* Clear All Layers Button */}
+                {layers.length > 0 && (
+                    <button
+                        onClick={() => {
+                            if (confirm('Tüm katmanları silmek istediğinize emin misiniz?')) {
+                                clearAllLayers();
+                            }
+                        }}
+                        className="w-full h-10 border border-red-200 bg-red-50 rounded-xl flex items-center justify-center gap-2 text-red-600 hover:bg-red-100 transition-all text-sm font-medium"
+                    >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Tasarımı Temizle</span>
+                    </button>
+                )}
 
                 {/* Layer List */}
                 <div className="space-y-2">
@@ -347,8 +390,8 @@ export default function ControlPanel({ onUpload }: ControlPanelProps) {
 
                 <button
                     onClick={async () => {
-                        const layers = useStore.getState().layers;
-                        await downloadPrintFile(layers);
+                        const activeLayers = useStore.getState().getActiveDesign().layers;
+                        await downloadPrintFile(activeLayers);
                     }}
                     className="w-full py-3 mt-2 bg-white border-2 border-slate-800 text-slate-800 rounded-lg font-medium hover:bg-slate-50 transition-all flex items-center justify-center shadow-sm"
                     disabled={layers.length === 0}

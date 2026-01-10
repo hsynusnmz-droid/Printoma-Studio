@@ -6,14 +6,13 @@ import ControlPanel from './ControlPanel';
 import LeftPanel from './LeftPanel';
 import { useStore } from '@/store/useStore';
 import { ProductConfig } from '@/config/products';
-import { resizeImage } from '@/utils/imageOptimizer';
 
 interface StudioMainProps {
     product: ProductConfig;
 }
 
 export default function StudioMain({ product }: StudioMainProps) {
-    const { setPendingLayer } = useStore();
+    const { addLayer, uploadImageToStorage } = useStore();
 
     const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -25,16 +24,22 @@ export default function StudioMain({ product }: StudioMainProps) {
             return;
         }
 
-        // ✅ PERFORMANCE: Resize large images before upload
         try {
-            console.log('🔄 Görsel optimize ediliyor...');
-            const optimizedUrl = await resizeImage(file, 2048, 2048, 0.9);
-            setPendingLayer({ src: optimizedUrl, type: 'image' });
+            console.log('🔄 Görsel Supabase Storage\'a yükleniyor...');
+
+            // ✅ Upload to Supabase Storage
+            const publicUrl = await uploadImageToStorage(file);
+
+            if (publicUrl) {
+                // ✅ AUTO-PLACEMENT: Direkt layer ekle (ghost mode yok)
+                addLayer({ src: publicUrl, type: 'image' });
+                console.log('✅ Katman otomatik eklendi:', publicUrl);
+            } else {
+                throw new Error('Upload failed - no URL returned');
+            }
         } catch (error) {
-            console.error('Görsel optimizasyonu başarısız:', error);
-            // Fallback: Use original if optimization fails
-            const url = URL.createObjectURL(file);
-            setPendingLayer({ src: url, type: 'image' });
+            console.error('Görsel yükleme hatası:', error);
+            alert('Görsel yüklenemedi. Lütfen tekrar deneyin.');
         }
 
         e.target.value = '';

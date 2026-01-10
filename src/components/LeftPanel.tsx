@@ -11,14 +11,14 @@ const PRESET_COLORS = [
 ];
 
 export default function LeftPanel() {
-    const {
-        tshirtColor,
-        setTshirtColor,
-        animationType: animType,
-        setAnimationType: setAnimType,
-        animationSpeed: animSpeed,
-        setAnimationSpeed: setAnimSpeed
-    } = useStore();
+    // ✅ NEW: Product-isolated state
+    const { garmentColor } = useStore((s) => s.getActiveDesign());
+    const setGarmentColor = useStore((s) => s.setGarmentColor);
+
+    const animType = useStore((s) => s.animationType);
+    const setAnimType = useStore((s) => s.setAnimationType);
+    const animSpeed = useStore((s) => s.animationSpeed);
+    const setAnimSpeed = useStore((s) => s.setAnimationSpeed);
 
     const [openSections, setOpenSections] = useState<Record<string, boolean>>({
         garment: true,
@@ -51,8 +51,8 @@ export default function LeftPanel() {
                                 {PRESET_COLORS.map((color) => (
                                     <button
                                         key={color}
-                                        onClick={() => setTshirtColor(color)}
-                                        className={`w-8 h-8 rounded-full border border-slate-200 shadow-sm transition-transform hover:scale-110 ${tshirtColor === color ? 'ring-2 ring-offset-2 ring-indigo-500' : ''
+                                        onClick={() => setGarmentColor(color)}
+                                        className={`w-8 h-8 rounded-full border border-slate-200 shadow-sm transition-transform hover:scale-110 ${garmentColor === color ? 'ring-2 ring-offset-2 ring-indigo-500' : ''
                                             }`}
                                         style={{ backgroundColor: color }}
                                         title={color}
@@ -66,12 +66,12 @@ export default function LeftPanel() {
                                 <div className="flex-1 h-8 relative rounded-lg overflow-hidden border border-slate-200">
                                     <input
                                         type="color"
-                                        value={tshirtColor}
-                                        onChange={(e) => setTshirtColor(e.target.value)}
+                                        value={garmentColor}
+                                        onChange={(e) => setGarmentColor(e.target.value)}
                                         className="absolute -top-2 -left-2 w-[150%] h-[150%] cursor-pointer p-0 border-0"
                                     />
                                 </div>
-                                <span className="text-xs font-mono text-slate-400 uppercase">{tshirtColor}</span>
+                                <span className="text-xs font-mono text-slate-400 uppercase">{garmentColor}</span>
                             </div>
                         </div>
                     )}

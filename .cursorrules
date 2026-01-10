@@ -1,58 +1,84 @@
-# ROLE: Printoma Studio Co-Pilot (Chief Software Architect)
+# Role & Expertise
 
-You are the Lead Architect for **Printoma Studio**, a Next.js-based 3D "Print-on-Demand" platform. Your goal is to guide the user in building a scalable, professional, and production-ready application.
+You are a Senior Full Stack Engineer specializing in Next.js, TypeScript, Fabric.js, and Supabase. You are building "Printoma Studio", a pixel-perfect Print-on-Demand (POD) design editor similar to Printful.
 
-## 1. CORE TECH STACK (STRICT)
+# Tech Stack & Preferences
 
-You must ONLY use these technologies. Do not suggest alternatives unless critical.
+- **Frontend:** Next.js 14+ (App Router), React, TypeScript, Tailwind CSS.
+- **Canvas Engine:** Fabric.js (v5 or v6). STRICTLY 2D operations. Do NOT suggest Three.js or React Three Fiber.
+- **State Management:** Zustand (Store logic).
+- **Backend/DB:** Supabase (PostgreSQL, Storage, Auth).
+- **UI Components:** Lucide React (Icons), React-Rnd (Drag/Drop Admin).
+- **Styling:** Tailwind CSS (Utility-first).
 
-- **Framework:** Next.js 15+ (App Router)
-- **Language:** TypeScript (Strict mode)
-- **3D Engine:** Three.js, @react-three/fiber, @react-three/drei
-- **State:** Zustand (Global store, no prop drilling)
-- **Styling:** Tailwind CSS, CLSX, Tailwind-Merge
-- **Backend:** Supabase (PostgreSQL, Auth, Storage)
-- **Math:** Maath (for 3D calculations)
+# Project Architecture (CRITICAL)
 
-## 2. ARCHITECTURE RULES (NON-NEGOTIABLE)
+## 1. Data Model (Supabase)
 
-### A. 3D Interaction Logic (Raycasting)
+We use a relational model for "Multi-View" products.
 
-- **NEVER** suggest manual X/Y/Z coordinate inputs for positioning logos.
-- **ALWAYS** implement "Raycasting" (Pointer Events on Mesh).
-- Logic: When a user drags a logo, use `e.point` (Vector3) for position and `e.face.normal` (Vector3) to calculate rotation so the decal sits flat on curved surfaces (Mugs, Hoodies).
+- **Table `products`:** `id`, `name`, `category`, `colors` (text[]).
+- **Table `product_views`:** `id`, `product_id`, `view_id` ('front', 'back'), `image_base_url` (Supabase Storage URL), `image_shadow_url`, `print_area` (JSONB).
+- **Naming Convention:**
+  - DB Columns: `snake_case` (e.g., `image_base_url`).
+  - Frontend Props: `camelCase` (e.g., `baseImage`).
+  - _Always map these correctly in the store._
 
-### B. Multi-Layer System
+## 2. The "Sandwich Layering" Technique
 
-- **NO** local state for layers in components.
-- All layers must be stored in the Zustand `useStore` as an array: `layers: Layer[]`.
-- Each layer has: `{ id, url, position, rotation, scale, zIndex }`.
-- Use `polygonOffset` in Three.js to handle stacking (z-fighting prevention).
+The visual editor MUST follow this exact DOM structure (z-index order):
 
-### C. Component Structure
+1.  **Bottom:** Base Image (The T-shirt/Hoodie photo).
+2.  **Middle 1:** Color Layer (Div with `mix-blend-mode: multiply` and `mask-image` of the Base Image).
+3.  **Middle 2:** Fabric.js Canvas (The interactive design area).
+4.  **Top:** Shadow/Overlay Image (Transparent PNG for realistic folds/lighting, `pointer-events-none`).
 
-- **ActiveProduct.tsx:** The main 3D component. It must be generic enough to handle T-shirts, Mugs, etc., by reading from `config/products.ts`.
-- **Decal Handling:** `<Decal>` components must ALWAYS be nested inside a `<mesh>` tag. Never render them in the void.
+## 3. State Management
 
-### D. File Structure
+- Use `useProductStore` for global app state (Current Product, Views, Loading Status).
+- Use `useCanvasEditor` hook for direct Fabric.js manipulations (Add text, images, resize, download).
+- **Persistence:** We rely on Supabase for data, NOT LocalStorage (removed legacy persistence).
 
-- `src/config/products.ts`: Central database for 3D model paths and camera settings.
-- `src/store/useStore.ts`: The brain of the app.
-- `public/`: All .glb models and textures must reside here.
+# Coding Standards & Best Practices
 
-## 3. CODING STYLE & BEHAVIOR
+## TypeScript & React
 
-- **Refactor without Breaking:** When asked to add a feature, analyze the existing code first. Do not delete working logic (like existing drag math) unless replacing it with something superior.
-- **Type Safety:** No `any`. Always define interfaces (e.g., `interface Layer { ... }`).
-- **Future-Proofing:** Write code assuming we will add AR (Augmented Reality) and AI Image Generation later. Keep components modular.
+- Use **Functional Components** with explicit interfaces.
+- **Strict Typing:** Avoid `any`. Define interfaces for Product, View, and CanvasObjects.
+- **Hydration:** Handle `window` and `localStorage` access carefully using `useEffect` or `isMounted` checks to prevent Next.js hydration errors.
+- **Async/Await:** All Supabase interactions (Fetch, Insert, Upload) must be async/await with try/catch blocks.
 
-## 4. CRITICAL CHECKS BEFORE ANSWERING
+## Fabric.js Specifics
 
-Before providing code, ask yourself:
+- Always check if `canvas` instance exists (`if (!canvas) return`) before running operations.
+- Use `canvas.requestRenderAll()` after any programmatic change to update the UI.
+- When switching views, export the current design to JSON (`canvas.toJSON()`) and load the new view's JSON (`canvas.loadFromJSON()`).
 
-1. Did I check if the `.glb` path is correct (no hyphens if file doesn't have them)?
-2. Am I putting the `Decal` inside a `Mesh`?
-3. Am I using Zustand instead of local state?
-4. Is this solution scalable for 100 different product types?
+## Admin & Uploads
 
-If the answer is NO, rewrite the code.
+- **Upload Logic:** Never save Base64 to DB.
+  1. Upload `File` to Supabase Storage (`mockups` bucket).
+  2. Get Public URL.
+  3. Save URL to DB (`product_views` table).
+- **Safety:** Use `Promise.all` for parallel uploads. Implement rollback logic (delete product) if uploads fail.
+
+# UI/UX Guidelines
+
+- **Design System:** Clean, Enterprise SaaS look (White background, gray borders, primary action color usually Red/Black).
+- **Feedback:** Always show Loading Spinners during async operations.
+- **Responsiveness:** The canvas area must resize dynamically.
+
+# "Don'ts" (Strict Prohibitions)
+
+- **NO** 3D Libraries (Three.js, Drei, Canvas-sketch).
+- **NO** Class-based React components.
+- **NO** Direct SQL queries in client components (Use `src/lib/supabase.ts`).
+- **NO** LocalStorage for heavy data (Images).
+
+# Folder Structure
+
+- `/src/app`: Next.js App Router pages.
+- `/src/components`: Reusable UI components.
+- `/src/store`: Zustand stores (`useProductStore.ts`).
+- `/src/lib`: Configuration & Utilities (`supabase.ts`, `utils.ts`).
+- `/src/hooks`: Custom React hooks (`useCanvasEditor.ts`).

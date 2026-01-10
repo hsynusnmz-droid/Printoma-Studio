@@ -1,21 +1,67 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter, Roboto, Open_Sans, Montserrat, Oswald, Pacifico, Playfair_Display, Bebas_Neue } from "next/font/google";
 import "./globals.css";
 import AuthListener from "@/components/AuthListener";
+import { FontLoader } from "@/components/FontLoader";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// ============================================================================
+// GOOGLE FONTS FOR FABRIC.JS TEXT EDITING
+// ============================================================================
+
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+  display: "swap",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const roboto = Roboto({
+  variable: "--font-roboto",
+  weight: ["400", "500", "700"],
   subsets: ["latin"],
+  display: "swap",
+});
+
+const openSans = Open_Sans({
+  variable: "--font-open-sans",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const montserrat = Montserrat({
+  variable: "--font-montserrat",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const oswald = Oswald({
+  variable: "--font-oswald",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const pacifico = Pacifico({
+  variable: "--font-pacifico",
+  weight: "400",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const playfairDisplay = Playfair_Display({
+  variable: "--font-playfair",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const bebasNeue = Bebas_Neue({
+  variable: "--font-bebas",
+  weight: "400",
+  subsets: ["latin"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Printoma Studio",
-  description: "Create custom t-shirt designs in 3D",
+  description: "Create custom t-shirt designs",
 };
 
 export default function RootLayout({
@@ -26,9 +72,12 @@ export default function RootLayout({
   return (
     <html lang="tr">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${inter.variable} ${roboto.variable} ${openSans.variable} ${montserrat.variable} ${oswald.variable} ${pacifico.variable} ${playfairDisplay.variable} ${bebasNeue.variable} antialiased font-sans`}
       >
-        <AuthListener />
+        <div className="fixed inset-0 pointer-events-none z-50">
+          <AuthListener />
+        </div>
+        <FontLoader />
         {children}
       </body>
     </html>

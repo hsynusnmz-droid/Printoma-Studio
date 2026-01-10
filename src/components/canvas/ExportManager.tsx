@@ -12,7 +12,9 @@ export default function ExportManager() {
     const { gl, scene, camera } = useThree();
     const screenshotRequested = useStore((s) => s.screenshotRequested);
     const setScreenshotRequested = useStore((s) => s.setScreenshotRequested);
-    const layers = useStore((s) => s.layers);
+
+    // ✅ NEW: Product-isolated layers
+    const { layers } = useStore((s) => s.getActiveDesign());
 
     // 📸 High-Res Mockup Export
     useEffect(() => {

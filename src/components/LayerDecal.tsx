@@ -9,12 +9,11 @@ import { calculateDecalRotation } from '@/utils/geometry';
 interface LayerDecalProps {
     layer: Layer;
     onRef?: (mesh: THREE.Mesh) => void;
-    fabricTexture?: THREE.Texture;
-    index: number;
+    index?: number; // Optional, kept for compatibility but not used in material
     onPointerDown?: (e: ThreeEvent<PointerEvent>) => void;
 }
 
-export function LayerDecal({ layer, index, onRef, fabricTexture, onPointerDown }: LayerDecalProps) {
+export function LayerDecal({ layer, onRef, onPointerDown }: LayerDecalProps) {
     const baseTexture = useTexture(layer.src) as THREE.Texture;
 
     // Clone and configure texture in useMemo to avoid mutation side-effects on original texture
@@ -57,6 +56,35 @@ export function LayerDecal({ layer, index, onRef, fabricTexture, onPointerDown }
         }
     }, []);
 
+    // 🔍 DEBUG: Decal render logging
+    React.useEffect(() => {
+        const finalScale = [
+            layer.scale * scaleX * (layer.flipX ? -1 : 1),
+            layer.scale * (layer.flipY ? -1 : 1),
+            0.15
+        ];
+
+        const imgInfo = configuredTexture.image as HTMLImageElement | undefined;
+        const textureInfo = imgInfo ? `${imgInfo.width}x${imgInfo.height}` : 'Loading...';
+
+        console.log(
+            `🎨 DECAL RENDER [${layer.id.slice(0, 8)}...]\n` +
+            `   📍 Position: [${layer.position.map(p => p.toFixed(3)).join(', ')}]\n` +
+            `   📐 Scale: [${finalScale.map(s => s.toFixed(3)).join(', ')}]\n` +
+            `   🔄 Rotation: [${rotation.map(r => (r * 180 / Math.PI).toFixed(1)).join('°, ')}°]\n` +
+            `   🖼️ Texture: ${textureInfo}\n` +
+            `   👁️ Visible: ${layer.visible !== false}`
+        );
+
+        // Additional warning for potentially problematic values
+        if (layer.scale < 0.01) {
+            console.warn(`⚠️ DECAL [${layer.id.slice(0, 8)}]: Scale çok küçük! (${layer.scale})`);
+        }
+        if (layer.position.every(p => Math.abs(p) < 0.001)) {
+            console.warn(`⚠️ DECAL [${layer.id.slice(0, 8)}]: Position sıfırda! Model merkezi dışında olabilir.`);
+        }
+    }, [layer, rotation, scaleX, configuredTexture]);
+
     return (
         <Decal
             ref={(mesh) => {
@@ -82,14 +110,12 @@ export function LayerDecal({ layer, index, onRef, fabricTexture, onPointerDown }
                 map={configuredTexture}
                 transparent
                 polygonOffset
-                polygonOffsetFactor={-1 - index} // ✅ FIX: Dynamic Z-Priority (Newer on Top)
-                depthTest={true}
+                polygonOffsetFactor={-4} // ✅ WORKING: From commit 8c4f9ca
+                depthTest={true}         // ✅ WORKING: Must be true for proper occlusion
                 depthWrite={false}
-                roughness={1.0} // ✅ UPDATED: Tam Mat görünüm
-                metalness={0.0}
-                normalMap={fabricTexture} // ✅ Kumaş dokusu ile birleş
-                normalScale={new THREE.Vector2(0.8, 0.8)} // ✅ FIX: Doku var ama renk kararmasın (3.5 -> 0.8)
-                side={THREE.FrontSide} // Sadece dış yüz
+                roughness={0.9}          // ✅ WORKING: Fabric texture
+                metalness={0}
+                side={THREE.FrontSide}   // ✅ WORKING: Only outer surface
             />
         </Decal>
     );

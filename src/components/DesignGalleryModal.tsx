@@ -24,8 +24,10 @@ interface Design {
 export default function DesignGalleryModal({ isOpen, onClose }: DesignGalleryModalProps) {
     const [designs, setDesigns] = useState<Design[]>([]);
     const [loading, setLoading] = useState(true);
+
+    // ✅ NEW: Product-isolated actions
     const setLayers = useStore((s) => s.setLayers);
-    const setTshirtColor = useStore((s) => s.setTshirtColor);
+    const setGarmentColor = useStore((s) => s.setGarmentColor);
 
     const fetchDesigns = useCallback(async () => {
         setLoading(true);
@@ -36,14 +38,15 @@ export default function DesignGalleryModal({ isOpen, onClose }: DesignGalleryMod
 
     useEffect(() => {
         if (isOpen) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
             fetchDesigns();
         }
     }, [isOpen, fetchDesigns]);
 
     const handleLoadDesign = (design: Design) => {
-        // Load design state into store
+        // Load design state into CURRENT product
         setLayers(design.layers_data);
-        setTshirtColor(design.tshirt_color);
+        setGarmentColor(design.tshirt_color);
 
         // Close modal and show success
         onClose();
